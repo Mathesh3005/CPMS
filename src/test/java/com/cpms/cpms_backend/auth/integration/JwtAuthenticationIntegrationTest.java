@@ -29,6 +29,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.Base64;
 import java.util.Date;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import javax.crypto.SecretKey;
 
@@ -90,6 +92,16 @@ class JwtAuthenticationIntegrationTest extends AbstractIntegrationTest {
         String requestBody = """
                 {"email":"%s","password":"%s"}
                 """.formatted(email, password);
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/v1/auth/login"))
+                .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .POST(HttpRequest.BodyPublishers.ofString(requestBody))
+                .build();
+        return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> sendLoginRequest(String requestBody)
+            throws Exception {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + port + "/api/v1/auth/login"))
                 .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
@@ -253,12 +265,27 @@ class JwtAuthenticationIntegrationTest extends AbstractIntegrationTest {
     @Test
     void shouldLoginWithValidCredentials() throws Exception {
         HttpResponse<String> response = sendLoginRequest(
-                "jwt.test@cpms.com",
+                " JWT.TEST@CPMS.COM ",
                 "Password123!"
         );
 
         assertEquals(200, response.statusCode());
-        assertTrue(response.body().contains("\"accessToken\""));
+        assertTrue(response.body().contains("\"tokenType\":\"Bearer\""));
+        assertTrue(response.body().contains("\"expiresIn\":900000"));
+        assertTrue(response.body().contains("\"id\":\"" + activeUser.getId() + "\""));
+        assertTrue(response.body().contains("\"email\":\"jwt.test@cpms.com\""));
+        assertTrue(response.body().contains("\"role\":\"ADMIN\""));
+        assertFalse(response.body().contains("passwordHash"));
+        assertFalse(response.body().contains("Password123!"));
+
+        Matcher tokenMatcher = Pattern.compile("\"accessToken\":\"([^\"]+)\"")
+                .matcher(response.body());
+        assertTrue(tokenMatcher.find(), "Login response should contain an access token");
+        HttpResponse<String> protectedResponse = sendRequest(tokenMatcher.group(1));
+        assertEquals(200, protectedResponse.statusCode());
+
+        User updatedUser = userRepository.findById(activeUser.getId()).orElseThrow();
+        assertNotNull(updatedUser.getLastLoginAt());
     }
 
     @Test
@@ -270,6 +297,54 @@ class JwtAuthenticationIntegrationTest extends AbstractIntegrationTest {
 
         assertEquals(401, response.statusCode());
         assertFalse(response.body().contains("incorrect-password"));
+    }
+
+    @Test
+    void shouldRejectUnknownEmailWithoutRevealingAccountExistence() throws Exception {
+        HttpResponse<String> response = sendLoginRequest(
+                "unknown@cpms.com",
+                "Password123!"
+        );
+
+        assertEquals(401, response.statusCode());
+        assertTrue(response.body().contains("Invalid email or password"));
+    }
+
+    @Test
+    void shouldRejectInactiveUserLogin() throws Exception {
+        activeUser.setActive(false);
+        userRepository.save(activeUser);
+
+        HttpResponse<String> response = sendLoginRequest(
+                "jwt.test@cpms.com",
+                "Password123!"
+        );
+
+        assertEquals(401, response.statusCode());
+        assertTrue(response.body().contains("Invalid email or password"));
+    }
+
+    @Test
+    void shouldRejectMalformedLoginRequest() throws Exception {
+        HttpResponse<String> response = sendLoginRequest("{not-json");
+
+        assertEquals(400, response.statusCode());
+        assertTrue(response.body().contains("Invalid request body"));
+    }
+
+    @Test
+    void shouldExposeOpenApiDocumentAndSwaggerUi() throws Exception {
+        HttpResponse<String> openApiResponse = sendRequest("/v3/api-docs", null);
+        HttpResponse<String> swaggerUiResponse = sendRequest(
+                "/swagger-ui/index.html",
+                null
+        );
+
+        assertEquals(200, openApiResponse.statusCode());
+        assertTrue(openApiResponse.body().contains("bearerAuth"));
+        assertTrue(openApiResponse.body().contains("/api/v1/auth/login"));
+        assertEquals(200, swaggerUiResponse.statusCode());
+        assertTrue(swaggerUiResponse.body().contains("swagger-ui"));
     }
 
     @Test

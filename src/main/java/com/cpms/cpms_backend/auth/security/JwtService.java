@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import javax.crypto.SecretKey;
 import java.util.Base64;
 import java.util.Date;
+import java.util.Locale;
 
 @Service
 public class JwtService {
@@ -66,7 +67,7 @@ public class JwtService {
         Date expiration = new Date(now.getTime() + expirationMs);
 
         return Jwts.builder()
-                .subject(email.trim().toLowerCase())
+                .subject(email.trim().toLowerCase(Locale.ROOT))
                 .claim("role", role)
                 .claim(TOKEN_TYPE_CLAIM, TOKEN_TYPE)
                 .issuedAt(now)
@@ -98,7 +99,8 @@ public class JwtService {
             String tokenType = claims.get(TOKEN_TYPE_CLAIM, String.class);
 
             return subject != null
-                    && subject.equalsIgnoreCase(email.trim())
+                    && !subject.isBlank()
+                    && normalizeEmail(subject).equals(normalizeEmail(email))
                     && expiration != null
                     && expiration.after(new Date())
                     && TOKEN_TYPE.equals(tokenType);
@@ -109,11 +111,19 @@ public class JwtService {
     }
 
     private Claims extractAllClaims(String token) {
-
-        return Jwts.parser()
+        var signedClaims = Jwts.parser()
                 .verifyWith(signingKey)
                 .build()
-                .parseSignedClaims(token)
-                .getPayload();
+                .parseSignedClaims(token);
+
+        if (!"HS256".equals(signedClaims.getHeader().getAlgorithm())) {
+            throw new IllegalArgumentException("Unsupported JWT signing algorithm");
+        }
+
+        return signedClaims.getPayload();
+    }
+
+    private String normalizeEmail(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 }

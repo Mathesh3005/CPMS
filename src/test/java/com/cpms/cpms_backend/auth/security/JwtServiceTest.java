@@ -169,6 +169,28 @@ class JwtServiceTest {
     }
 
     @Test
+    void shouldRejectTokenSignedWithUnsupportedAlgorithm() {
+        byte[] keyBytes = new byte[64];
+        java.util.Arrays.fill(keyBytes, (byte) 7);
+        SecretKey key = Keys.hmacShaKeyFor(keyBytes);
+        Date now = new Date();
+        String token = Jwts.builder()
+                .subject("admin@cpms.com")
+                .claim("role", "ADMIN")
+                .claim("token_type", "access")
+                .issuedAt(now)
+                .expiration(new Date(now.getTime() + EXPIRATION))
+                .signWith(key, Jwts.SIG.HS512)
+                .compact();
+        JwtService serviceWithLongKey = new JwtService(
+                Base64.getEncoder().encodeToString(keyBytes),
+                EXPIRATION
+        );
+
+        assertFalse(serviceWithLongKey.isTokenValid(token, "admin@cpms.com"));
+    }
+
+    @Test
     void shouldRejectInvalidBase64Secret() {
         assertThrows(
                 IllegalStateException.class,

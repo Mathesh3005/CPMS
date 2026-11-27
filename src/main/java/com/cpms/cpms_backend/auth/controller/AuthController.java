@@ -29,7 +29,10 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    @Operation(summary = "Log in", description = "Authenticates a user and returns an access token.")
+    @Operation(
+            summary = "Log in",
+            description = "Authenticates a user and returns a JWT access token. This endpoint is public; use the returned Bearer token to access protected endpoints."
+    )
     @ApiResponses({
             @ApiResponse(
                     responseCode = "200",
@@ -48,6 +51,11 @@ public class AuthController {
             )
     })
     public ResponseEntity<LoginResponse> login(
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                    description = "Email and password credentials",
+                    required = true,
+                    content = @Content(schema = @Schema(implementation = LoginRequest.class))
+            )
             @Valid @RequestBody LoginRequest request
     ) {
         LoginResponse response = authService.login(request);

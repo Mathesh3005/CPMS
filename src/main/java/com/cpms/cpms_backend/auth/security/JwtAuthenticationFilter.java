@@ -8,7 +8,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -62,6 +62,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
+        UserDetails userDetails;
         try {
             String email = jwtService.extractUsername(token);
 
@@ -75,43 +76,37 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 return;
             }
 
-            UserDetails userDetails =
+            userDetails =
                     userDetailsService.loadUserByUsername(email);
-
-            if (!userDetails.isEnabled()
-                    || !jwtService.isTokenValid(
-                        token,
-                        userDetails.getUsername()
-            )) {
-                rejectRequest(response);
-                return;
-            }
-
-            if (SecurityContextHolder.getContext().getAuthentication() == null) {
-                UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(
-                                userDetails,
-                                null,
-                                userDetails.getAuthorities()
-                        );
-
-                authentication.setDetails(
-                        new WebAuthenticationDetailsSource()
-                                .buildDetails(request)
-                );
-
-                SecurityContextHolder.getContext()
-                        .setAuthentication(authentication);
-            }
-
-            filterChain.doFilter(request, response);
 
         } catch (JwtException | IllegalArgumentException |
                  UsernameNotFoundException exception) {
 
-            SecurityContextHolder.clearContext();
             rejectRequest(response);
+            return;
         }
+
+        if (!userDetails.isEnabled()
+                || !jwtService.isTokenValid(token, userDetails.getUsername())) {
+            rejectRequest(response);
+            return;
+        }
+
+        UsernamePasswordAuthenticationToken authentication =
+                new UsernamePasswordAuthenticationToken(
+                        userDetails,
+                        null,
+                        userDetails.getAuthorities()
+                );
+
+        authentication.setDetails(
+                new WebAuthenticationDetailsSource().buildDetails(request)
+        );
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(authentication);
+        SecurityContextHolder.setContext(context);
+
+        filterChain.doFilter(request, response);
     }
 
     private void rejectRequest(HttpServletResponse response)

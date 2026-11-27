@@ -7,26 +7,29 @@ import com.cpms.cpms_backend.auth.service.AuthService;
 import com.cpms.cpms_backend.auth.security.JwtService;
 import com.cpms.cpms_backend.auth.security.CustomUserDetailsService;
 import com.cpms.cpms_backend.exception.ApiErrorResponseWriter;
+import com.cpms.cpms_backend.auth.security.JwtAuthenticationFilter;
+import com.cpms.cpms_backend.config.SecurityConfig;
 
 import org.junit.jupiter.api.Test;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@AutoConfigureMockMvc(addFilters = false)
 @WebMvcTest(AuthController.class)
+@Import({SecurityConfig.class, JwtAuthenticationFilter.class})
 class AuthControllerTest {
 
     @Autowired
@@ -85,6 +88,32 @@ class AuthControllerTest {
     }
 
     @Test
+    void shouldNormalizeEmailBeforeValidation() throws Exception {
+
+        UserResponse user = new UserResponse(
+                UUID.randomUUID(),
+                "admin@cpms.com",
+                "ADMIN"
+        );
+        when(authService.login(any(LoginRequest.class)))
+                .thenReturn(new LoginResponse("test-jwt-token", "Bearer", 900000L, user));
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                    "email": " ADMIN@CPMS.COM ",
+                                    "password": "password123"
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        verify(authService).login(argThat(request ->
+                "admin@cpms.com".equals(request.email())
+        ));
+    }
+
+    @Test
     void shouldRejectMissingEmail() throws Exception {
 
         mockMvc.perform(post("/api/v1/auth/login")
@@ -110,6 +139,21 @@ class AuthControllerTest {
                                 }
                                 """))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void shouldRejectBlankPassword() throws Exception {
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                    "email": "admin@cpms.com",
+                                    "password": "   "
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.details.password").exists());
     }
 
     @Test

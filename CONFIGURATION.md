@@ -36,6 +36,8 @@ The JDBC driver is PostgreSQL. HikariCP pool size and timeouts are configured in
 
 The API is stateless; CSRF, form login, and HTTP Basic are disabled. Only `POST /api/v1/auth/login`, `GET /actuator/health`, Swagger/OpenAPI resources, and valid CORS preflight requests are public. Other requests require authentication. Security responses use 401 for unauthenticated requests and 403 for denied access.
 
+The current authentication scope does not include public registration, token revocation, or refresh tokens. Access tokens remain valid until expiry unless the associated user is disabled; plan revocation/refresh support separately if session termination or long-lived sessions are required.
+
 ## CORS, OpenAPI, and Actuator
 
 CORS uses comma-separated exact origins from `CORS_ALLOWED_ORIGINS`, permits GET/POST/PUT/PATCH/DELETE/OPTIONS and the Authorization/Content-Type/Accept request headers, exposes Authorization/Location, and does not allow cookies (`allowCredentials=false`) because authentication uses bearer tokens. Production wildcard origins are rejected.

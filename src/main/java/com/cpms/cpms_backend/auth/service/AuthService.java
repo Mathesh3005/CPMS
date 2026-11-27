@@ -9,6 +9,8 @@ import com.cpms.cpms_backend.user.repository.UserRepository;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,11 +54,11 @@ public class AuthService {
 
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() ->
-                        new IllegalStateException("Authenticated user not found")
+                        new BadCredentialsException("Invalid email or password")
                 );
 
         if (!Boolean.TRUE.equals(user.getActive())) {
-            throw new IllegalStateException("User account is inactive");
+            throw new DisabledException("User account is disabled");
         }
 
         String token = jwtService.generateToken(

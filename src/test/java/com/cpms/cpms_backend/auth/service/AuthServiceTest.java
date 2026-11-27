@@ -16,6 +16,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 
 import java.util.Optional;
@@ -135,7 +136,7 @@ class AuthServiceTest {
                 .thenReturn(Optional.empty());
 
         assertThrows(
-                IllegalStateException.class,
+                BadCredentialsException.class,
                 () -> authService.login(
                         new LoginRequest("admin@cpms.com", "password123")
                 )
@@ -155,7 +156,7 @@ class AuthServiceTest {
                 .thenReturn(Optional.of(user));
 
         assertThrows(
-                IllegalStateException.class,
+                DisabledException.class,
                 () -> authService.login(
                         new LoginRequest("admin@cpms.com", "password123")
                 )
