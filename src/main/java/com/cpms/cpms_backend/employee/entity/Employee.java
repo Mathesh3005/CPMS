@@ -61,7 +61,7 @@ public class Employee {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    protected Employee() {
+    public Employee() {
     }
 
     @PrePersist

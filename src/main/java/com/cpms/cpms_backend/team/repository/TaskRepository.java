@@ -31,4 +31,6 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
             UUID projectId,
             TaskStatus status
     );
+
+    boolean existsByProject_IdAndAssigneeId(UUID projectId, UUID assigneeId);
 }

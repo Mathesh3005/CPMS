@@ -1,6 +1,7 @@
 package com.cpms.cpms_backend.auth.exception;
 
 import com.cpms.cpms_backend.exception.ApiErrorResponse;
+import com.cpms.cpms_backend.exception.ApiException;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.validation.ConstraintViolationException;
 
@@ -16,6 +17,8 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -36,6 +39,11 @@ public class AuthExceptionHandler {
                 "Invalid email or password",
                 Map.of()
         );
+    }
+
+    @ExceptionHandler(ApiException.class)
+    public ResponseEntity<ApiErrorResponse> handleApiException(ApiException exception) {
+        return buildResponse(exception.getStatus(), exception.getMessage(), Map.of());
     }
 
     @ExceptionHandler(AccessDeniedException.class)
@@ -101,6 +109,14 @@ public class AuthExceptionHandler {
                 "Invalid request body",
                 Map.of()
         );
+    }
+
+    @ExceptionHandler({
+            MethodArgumentTypeMismatchException.class,
+            MissingServletRequestParameterException.class
+    })
+    public ResponseEntity<ApiErrorResponse> handleInvalidParameters(Exception exception) {
+        return buildResponse(HttpStatus.BAD_REQUEST, "Invalid request parameters", Map.of());
     }
 
     @ExceptionHandler({

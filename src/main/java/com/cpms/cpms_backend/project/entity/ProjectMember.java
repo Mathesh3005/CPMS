@@ -51,7 +51,7 @@ public class ProjectMember {
     )
     private User createdBy;
 
-    protected ProjectMember() {
+    public ProjectMember() {
     }
 
     @PrePersist

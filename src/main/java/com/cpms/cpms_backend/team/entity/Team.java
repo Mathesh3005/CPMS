@@ -28,7 +28,7 @@ public class Team {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    protected Team() {
+    public Team() {
     }
 
     @PrePersist

@@ -37,7 +37,7 @@ public class ProjectTeam {
     @Column(name = "removed_at")
     private Instant removedAt;
 
-    protected ProjectTeam() {
+    public ProjectTeam() {
     }
 
     @PrePersist
