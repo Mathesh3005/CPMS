@@ -46,7 +46,7 @@ class TeamServiceTest {
     @Test
     void createsTeamForAdministrator() {
         doReturn(user(Role.ADMIN)).when(currentUserService).requireCurrentUser();
-        when(teamRepository.existsByName("Core Team")).thenReturn(false);
+        when(teamRepository.existsByNameIgnoreCase("Core Team")).thenReturn(false);
         when(teamRepository.save(any(Team.class))).thenAnswer(call -> call.getArgument(0));
 
         var response = service.create(new TeamRequest(" Core Team ", "Description"));
@@ -76,6 +76,18 @@ class TeamServiceTest {
 
         assertEquals("EMP-1", response.employeeCode());
         verify(teamMemberRepository).save(argThat(member -> member.getRemovedAt() == null));
+    }
+
+    @Test
+    void projectManagerCannotMutateGlobalTeamMembership() {
+        UUID teamId = UUID.randomUUID();
+        UUID employeeId = UUID.randomUUID();
+        doReturn(user(Role.PROJECT_MANAGER)).when(currentUserService).requireCurrentUser();
+
+        assertEquals(403, assertThrows(ApiException.class,
+                () -> service.addMember(teamId, employeeId)).getStatus().value());
+        verify(teamRepository, never()).findById(any());
+        verify(teamMemberRepository, never()).save(any());
     }
 
     @Test

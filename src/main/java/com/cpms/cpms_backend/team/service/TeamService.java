@@ -1,6 +1,8 @@
 package com.cpms.cpms_backend.team.service;
 
 import com.cpms.cpms_backend.api.dto.PageResponse;
+import com.cpms.cpms_backend.activity.service.ActivityEventService;
+import com.cpms.cpms_backend.notification.enums.NotificationResourceType;
 import com.cpms.cpms_backend.auth.security.CurrentUserService;
 import com.cpms.cpms_backend.employee.entity.Employee;
 import com.cpms.cpms_backend.employee.enums.EmploymentStatus;
@@ -19,6 +21,7 @@ import com.cpms.cpms_backend.user.enums.Role;
 
 import jakarta.persistence.criteria.Predicate;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -39,29 +42,45 @@ public class TeamService {
     private final EmployeeRepository employeeRepository;
     private final ProjectTeamRepository projectTeamRepository;
     private final CurrentUserService currentUserService;
+    private final ActivityEventService activityEventService;
 
+    @Autowired
     public TeamService(
             TeamRepository teamRepository,
             TeamMemberRepository teamMemberRepository,
             EmployeeRepository employeeRepository,
             ProjectTeamRepository projectTeamRepository,
-            CurrentUserService currentUserService
+            CurrentUserService currentUserService,
+            ActivityEventService activityEventService
     ) {
         this.teamRepository = teamRepository;
         this.teamMemberRepository = teamMemberRepository;
         this.employeeRepository = employeeRepository;
         this.projectTeamRepository = projectTeamRepository;
         this.currentUserService = currentUserService;
+        this.activityEventService = activityEventService;
+    }
+
+    public TeamService(TeamRepository teamRepository, TeamMemberRepository teamMemberRepository,
+                       EmployeeRepository employeeRepository, ProjectTeamRepository projectTeamRepository,
+                       CurrentUserService currentUserService) {
+        this(teamRepository, teamMemberRepository, employeeRepository, projectTeamRepository, currentUserService, null);
+    }
+
+    private void record(User actor, Team team, String action, java.util.Map<String,Object> oldValues, java.util.Map<String,Object> newValues) {
+        if (activityEventService != null) activityEventService.recordEntityEvent(actor, "TEAM", team.getId(), null, action,
+                oldValues, newValues, null, NotificationResourceType.TEAM, null, null);
     }
 
     @Transactional
     public TeamResponse create(TeamRequest request) {
 
+        User actor = currentUserService.requireCurrentUser();
         requireAdmin();
 
         String name = request.name().trim();
 
-        if (teamRepository.existsByName(name)) {
+        if (teamRepository.existsByNameIgnoreCase(name)) {
             throw ApiException.conflict("Team name is already in use");
         }
 
@@ -70,7 +89,9 @@ public class TeamService {
         team.setDescription(trimToNull(request.description()));
         team.setActive(true);
 
-        return TeamResponse.from(teamRepository.save(team));
+        Team saved = teamRepository.save(team);
+        record(actor, saved, "TEAM_CREATED", null, java.util.Map.of("name", saved.getName()));
+        return TeamResponse.from(saved);
     }
 
     @Transactional(readOnly = true)
@@ -157,23 +178,28 @@ public class TeamService {
         requireAdmin();
 
         Team team = findTeam(id);
+        String oldName = team.getName();
 
         String name = request.name().trim();
 
         if (!team.getName().equalsIgnoreCase(name)
-                && teamRepository.existsByName(name)) {
+                && teamRepository.existsByNameIgnoreCase(name)) {
             throw ApiException.conflict("Team name is already in use");
         }
 
         team.setName(name);
         team.setDescription(trimToNull(request.description()));
 
-        return TeamResponse.from(teamRepository.save(team));
+        Team saved = teamRepository.save(team);
+        record(currentUserService.requireCurrentUser(), saved, "TEAM_UPDATED", java.util.Map.of("name", oldName),
+                java.util.Map.of("name", saved.getName()));
+        return TeamResponse.from(saved);
     }
 
     @Transactional
     public void deactivate(UUID id) {
 
+        User actor = currentUserService.requireCurrentUser();
         requireAdmin();
 
         Team team = findTeam(id);
@@ -181,6 +207,7 @@ public class TeamService {
         team.setActive(false);
 
         teamRepository.save(team);
+        record(actor, team, "TEAM_DEACTIVATED", java.util.Map.of("active", true), java.util.Map.of("active", false));
     }
 
     @Transactional
@@ -226,9 +253,9 @@ public class TeamService {
         membership.setTeam(team);
         membership.setEmployee(employee);
 
-        return TeamMemberResponse.from(
-                teamMemberRepository.save(membership)
-        );
+        TeamMember saved = teamMemberRepository.save(membership);
+        record(actor, team, "TEAM_MEMBER_ADDED", null, java.util.Map.of("employeeId", employeeId.toString()));
+        return TeamMemberResponse.from(saved);
     }
 
     @Transactional
@@ -254,6 +281,7 @@ public class TeamService {
         membership.setRemovedAt(Instant.now());
 
         teamMemberRepository.save(membership);
+        record(actor, findTeam(teamId), "TEAM_MEMBER_REMOVED", java.util.Map.of("employeeId", employeeId.toString()), null);
     }
 
     @Transactional(readOnly = true)
@@ -265,6 +293,17 @@ public class TeamService {
 
         if (actor.getRole() != Role.ADMIN
                 && !Boolean.TRUE.equals(team.getActive())) {
+            throw ApiException.notFound();
+        }
+
+        boolean canViewRoster = actor.getRole() == Role.ADMIN
+                || (actor.getRole() == Role.EMPLOYEE
+                    && employeeRepository.findByUserId(actor.getId())
+                        .filter(employee -> employee.getEmploymentStatus() == EmploymentStatus.ACTIVE)
+                        .map(employee -> teamMemberRepository
+                                .existsByTeamIdAndEmployeeIdAndRemovedAtIsNull(teamId, employee.getId()))
+                        .orElse(false));
+        if (!canViewRoster) {
             throw ApiException.notFound();
         }
 
@@ -281,25 +320,12 @@ public class TeamService {
                 .orElseThrow(ApiException::notFound);
     }
 
-    private void authorizeMembershipChange(
-            User actor,
-            UUID teamId
-    ) {
-
-        if (actor.getRole() == Role.ADMIN) {
-            return;
+    private void authorizeMembershipChange(User actor, UUID teamId) {
+        // Team membership is global and may affect several projects. Only administrators
+        // can mutate it; project managers assign/remove teams at project scope instead.
+        if (actor.getRole() != Role.ADMIN) {
+            throw ApiException.forbidden();
         }
-
-        if (actor.getRole() == Role.PROJECT_MANAGER
-                && projectTeamRepository
-                .countByTeam_IdAndRemovedAtIsNullAndProject_Manager_IdAndProject_ArchivedAtIsNull(
-                        teamId,
-                        actor.getId()
-                ) > 0) {
-            return;
-        }
-
-        throw ApiException.forbidden();
     }
 
     private void requireAdmin() {

@@ -5,6 +5,8 @@ import com.cpms.cpms_backend.auth.security.JwtService;
 import com.cpms.cpms_backend.user.entity.User;
 import com.cpms.cpms_backend.user.enums.Role;
 import com.cpms.cpms_backend.user.repository.UserRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 
@@ -44,6 +46,8 @@ class JwtAuthenticationIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private JwtService jwtService;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Autowired
     private UserRepository userRepository;
@@ -343,6 +347,9 @@ class JwtAuthenticationIntegrationTest extends AbstractIntegrationTest {
         assertEquals(200, openApiResponse.statusCode());
         assertTrue(openApiResponse.body().contains("bearerAuth"));
         assertTrue(openApiResponse.body().contains("/api/v1/auth/login"));
+        JsonNode openApi = objectMapper.readTree(openApiResponse.body());
+        assertTrue(openApi.path("paths").path("/api/v1/employees").path("post")
+                .path("responses").has("201"));
         assertEquals(200, swaggerUiResponse.statusCode());
         assertTrue(swaggerUiResponse.body().contains("swagger-ui"));
     }

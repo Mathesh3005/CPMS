@@ -13,7 +13,7 @@ public interface TeamRepository extends JpaRepository<Team, UUID>, JpaSpecificat
 
     Optional<Team> findByName(String name);
 
-    boolean existsByName(String name);
+    boolean existsByNameIgnoreCase(String name);
 
     List<Team> findByActive(Boolean active);
 }

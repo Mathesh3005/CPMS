@@ -1,6 +1,8 @@
 package com.cpms.cpms_backend.project.service;
 
 import com.cpms.cpms_backend.api.dto.PageResponse;
+import com.cpms.cpms_backend.activity.service.ActivityEventService;
+import com.cpms.cpms_backend.notification.enums.NotificationResourceType;
 import com.cpms.cpms_backend.auth.security.CurrentUserService;
 import com.cpms.cpms_backend.employee.entity.Employee;
 import com.cpms.cpms_backend.employee.enums.EmploymentStatus;
@@ -25,6 +27,7 @@ import com.cpms.cpms_backend.user.entity.User;
 import com.cpms.cpms_backend.user.enums.Role;
 import com.cpms.cpms_backend.user.repository.UserRepository;
 import jakarta.persistence.criteria.Predicate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -51,7 +54,9 @@ public class ProjectService {
     private final TeamRepository teamRepository;
     private final TaskRepository taskRepository;
     private final CurrentUserService currentUserService;
+    private final ActivityEventService activityEventService;
 
+    @Autowired
     public ProjectService(
             ProjectRepository projectRepository,
             ProjectMemberRepository projectMemberRepository,
@@ -60,7 +65,8 @@ public class ProjectService {
             UserRepository userRepository,
             TeamRepository teamRepository,
             TaskRepository taskRepository,
-            CurrentUserService currentUserService
+            CurrentUserService currentUserService,
+            ActivityEventService activityEventService
     ) {
         this.projectRepository = projectRepository;
         this.projectMemberRepository = projectMemberRepository;
@@ -70,6 +76,21 @@ public class ProjectService {
         this.teamRepository = teamRepository;
         this.taskRepository = taskRepository;
         this.currentUserService = currentUserService;
+        this.activityEventService = activityEventService;
+    }
+
+    public ProjectService(ProjectRepository projectRepository, ProjectMemberRepository projectMemberRepository,
+                          ProjectTeamRepository projectTeamRepository, EmployeeRepository employeeRepository,
+                          UserRepository userRepository, TeamRepository teamRepository, TaskRepository taskRepository,
+                          CurrentUserService currentUserService) {
+        this(projectRepository, projectMemberRepository, projectTeamRepository, employeeRepository, userRepository,
+                teamRepository, taskRepository, currentUserService, null);
+    }
+
+    private void record(User actor, Project project, String action, java.util.Map<String,Object> oldValues,
+                        java.util.Map<String,Object> newValues, User recipient, String title, String message) {
+        if (activityEventService != null) activityEventService.recordEntityEvent(actor, "PROJECT", project.getId(), project,
+                action, oldValues, newValues, recipient, NotificationResourceType.PROJECT, title, message);
     }
 
     @Transactional
@@ -95,7 +116,10 @@ public class ProjectService {
         project.setStartDate(request.startDate());
         project.setEndDate(request.endDate());
         project.setRepositoryUrl(trimToNull(request.repositoryUrl()));
-        return ProjectResponse.from(projectRepository.save(project));
+        Project saved = projectRepository.save(project);
+        record(actor, saved, "PROJECT_CREATED", null, java.util.Map.of("name", saved.getName(), "projectCode", saved.getProjectCode()),
+                manager, "Added to project", "You are the manager of " + saved.getName());
+        return ProjectResponse.from(saved);
     }
 
     @Transactional(readOnly = true)
@@ -168,6 +192,9 @@ public class ProjectService {
         User actor = currentUserService.requireCurrentUser();
         Project project = findAccessibleProject(id, actor);
         requireManagerOrAdmin(actor, project);
+        ensureActiveProject(project);
+        String oldName = project.getName();
+        String oldCode = project.getProjectCode();
         String code = normalizeCode(request.projectCode());
         if (!project.getProjectCode().equalsIgnoreCase(code)
                 && projectRepository.existsByProjectCodeIgnoreCaseAndIdNot(code, id)) {
@@ -193,7 +220,10 @@ public class ProjectService {
         project.setStartDate(request.startDate());
         project.setEndDate(request.endDate());
         project.setRepositoryUrl(trimToNull(request.repositoryUrl()));
-        return ProjectResponse.from(projectRepository.save(project));
+        Project saved = projectRepository.save(project);
+        record(actor, saved, "PROJECT_UPDATED", java.util.Map.of("name", oldName, "projectCode", oldCode),
+                java.util.Map.of("name", saved.getName(), "projectCode", saved.getProjectCode()), null, null, null);
+        return ProjectResponse.from(saved);
     }
 
     @Transactional
@@ -201,8 +231,14 @@ public class ProjectService {
         User actor = currentUserService.requireCurrentUser();
         Project project = findAccessibleProject(id, actor);
         requireManagerOrAdmin(actor, project);
+        ensureActiveProject(project);
+        ProjectStatus previous = project.getStatus();
         project.setStatus(status);
-        return ProjectResponse.from(projectRepository.save(project));
+        Project saved = projectRepository.save(project);
+        record(actor, saved, "PROJECT_STATUS_CHANGED", java.util.Map.of("status", previous.name()),
+                java.util.Map.of("status", status.name()), saved.getManager(), "Project status updated",
+                saved.getName() + " status changed to " + status.name());
+        return ProjectResponse.from(saved);
     }
 
     @Transactional
@@ -213,6 +249,8 @@ public class ProjectService {
         if (project.getArchivedAt() == null) {
             project.setArchivedAt(Instant.now());
             projectRepository.save(project);
+            record(actor, project, "PROJECT_ARCHIVED", null, java.util.Map.of("archived", true),
+                    project.getManager(), "Project archived", project.getName() + " was archived");
         }
     }
 
@@ -233,7 +271,10 @@ public class ProjectService {
         membership.setProject(project);
         membership.setEmployee(employee);
         membership.setCreatedBy(actor);
-        return ProjectMemberResponse.from(projectMemberRepository.save(membership));
+        ProjectMember saved = projectMemberRepository.save(membership);
+        record(actor, project, "PROJECT_MEMBER_ADDED", null, java.util.Map.of("employeeId", employeeId.toString()),
+                employee.getUser(), "Added to project", "You were added to " + project.getName());
+        return ProjectMemberResponse.from(saved);
     }
 
     @Transactional
@@ -241,6 +282,7 @@ public class ProjectService {
         User actor = currentUserService.requireCurrentUser();
         Project project = findAccessibleProject(projectId, actor);
         requireManagerOrAdmin(actor, project);
+        ensureActiveProject(project);
         ProjectMember membership = projectMemberRepository
                 .findByProject_IdAndEmployee_Id(projectId, employeeId)
                 .orElseThrow(ApiException::notFound);
@@ -248,6 +290,8 @@ public class ProjectService {
             throw ApiException.conflict("Reassign or unassign project tasks before removing this employee");
         }
         projectMemberRepository.delete(membership);
+        record(actor, project, "PROJECT_MEMBER_REMOVED", java.util.Map.of("employeeId", employeeId.toString()), null,
+                membership.getEmployee().getUser(), "Removed from project", "You were removed from " + project.getName());
     }
 
     @Transactional(readOnly = true)
@@ -278,7 +322,10 @@ public class ProjectService {
         ProjectTeam assignment = new ProjectTeam();
         assignment.setProject(project);
         assignment.setTeam(team);
-        return ProjectTeamResponse.from(projectTeamRepository.save(assignment));
+        ProjectTeam saved = projectTeamRepository.save(assignment);
+        record(actor, project, "PROJECT_TEAM_ADDED", null, java.util.Map.of("teamId", teamId.toString()),
+                project.getManager(), "Team assigned", team.getName() + " was assigned to " + project.getName());
+        return ProjectTeamResponse.from(saved);
     }
 
     @Transactional
@@ -286,11 +333,14 @@ public class ProjectService {
         User actor = currentUserService.requireCurrentUser();
         Project project = findAccessibleProject(projectId, actor);
         requireManagerOrAdmin(actor, project);
+        ensureActiveProject(project);
         ProjectTeam assignment = projectTeamRepository
                 .findByProject_IdAndTeam_IdAndRemovedAtIsNull(projectId, teamId)
                 .orElseThrow(ApiException::notFound);
         assignment.setRemovedAt(Instant.now());
         projectTeamRepository.save(assignment);
+        record(actor, project, "PROJECT_TEAM_REMOVED", java.util.Map.of("teamId", teamId.toString()), null,
+                project.getManager(), "Team removed", assignment.getTeam().getName() + " was removed from " + project.getName());
     }
 
     @Transactional(readOnly = true)

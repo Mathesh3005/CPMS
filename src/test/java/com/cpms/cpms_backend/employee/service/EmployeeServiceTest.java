@@ -79,6 +79,22 @@ class EmployeeServiceTest {
     }
 
     @Test
+    void rejectsLinkingAnInactiveEmployeeAccount() {
+        UUID userId = UUID.randomUUID();
+        User inactiveUser = user(Role.EMPLOYEE, userId);
+        when(inactiveUser.getActive()).thenReturn(false);
+        doReturn(user(Role.ADMIN, UUID.randomUUID())).when(currentUserService).requireCurrentUser();
+        when(employeeRepository.existsByEmployeeCodeIgnoreCase("EMP-1")).thenReturn(false);
+        when(userRepository.findById(userId)).thenReturn(Optional.of(inactiveUser));
+
+        ApiException exception = assertThrows(ApiException.class,
+                () -> service.create(request("emp-1", userId)));
+
+        assertEquals(409, exception.getStatus().value());
+        verify(employeeRepository, never()).save(any());
+    }
+
+    @Test
     void employeeCannotReadAnotherEmployeesProfile() {
         UUID callerId = UUID.randomUUID();
         User caller = user(Role.EMPLOYEE, callerId);
@@ -101,6 +117,7 @@ class EmployeeServiceTest {
         User user = mock(User.class);
         lenient().when(user.getRole()).thenReturn(role);
         lenient().when(user.getId()).thenReturn(id);
+        lenient().when(user.getActive()).thenReturn(true);
         return user;
     }
 }

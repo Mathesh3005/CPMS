@@ -1,6 +1,7 @@
 package com.cpms.cpms_backend.task.service;
 
 import com.cpms.cpms_backend.api.dto.PageResponse;
+import com.cpms.cpms_backend.activity.service.ActivityEventService;
 import com.cpms.cpms_backend.auth.security.CurrentUserService;
 import com.cpms.cpms_backend.employee.entity.Employee;
 import com.cpms.cpms_backend.employee.enums.EmploymentStatus;
@@ -19,6 +20,7 @@ import com.cpms.cpms_backend.task.repository.TaskRepository;
 import com.cpms.cpms_backend.user.entity.User;
 import com.cpms.cpms_backend.user.enums.Role;
 import jakarta.persistence.criteria.Predicate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -40,19 +42,38 @@ public class TaskService {
     private final ProjectMemberRepository projectMemberRepository;
     private final EmployeeRepository employeeRepository;
     private final CurrentUserService currentUserService;
+    private final ActivityEventService activityEventService;
 
+    @Autowired
     public TaskService(
             TaskRepository taskRepository,
             ProjectRepository projectRepository,
             ProjectMemberRepository projectMemberRepository,
             EmployeeRepository employeeRepository,
-            CurrentUserService currentUserService
+            CurrentUserService currentUserService,
+            ActivityEventService activityEventService
     ) {
         this.taskRepository = taskRepository;
         this.projectRepository = projectRepository;
         this.projectMemberRepository = projectMemberRepository;
         this.employeeRepository = employeeRepository;
         this.currentUserService = currentUserService;
+        this.activityEventService = activityEventService;
+    }
+
+    // Retained for isolated unit tests that do not exercise persistence side effects.
+    public TaskService(TaskRepository taskRepository, ProjectRepository projectRepository,
+                       ProjectMemberRepository projectMemberRepository, EmployeeRepository employeeRepository,
+                       CurrentUserService currentUserService) {
+        this(taskRepository, projectRepository, projectMemberRepository, employeeRepository,
+                currentUserService, null);
+    }
+
+    private void record(User actor, Task task, String action, java.util.Map<String, Object> oldValues,
+                        java.util.Map<String, Object> newValues, User recipient, String title, String message) {
+        if (activityEventService != null) {
+            activityEventService.recordTaskEvent(actor, task, action, oldValues, newValues, recipient, title, message);
+        }
     }
 
     @Transactional
@@ -72,7 +93,10 @@ public class TaskService {
         task.setStartDate(request.startDate());
         task.setDueDate(request.dueDate());
         task.setCreatedBy(actor);
-        return TaskResponse.from(taskRepository.save(task));
+        Task saved = taskRepository.save(task);
+        record(actor, saved, "TASK_CREATED", null, java.util.Map.of("title", saved.getTitle()),
+                null, null, null);
+        return TaskResponse.from(saved);
     }
 
     @Transactional(readOnly = true)
@@ -120,11 +144,15 @@ public class TaskService {
             throw ApiException.badRequest("Task description cannot exceed 10000 characters");
         }
 
+        String oldTitle = task.getTitle();
         task.setTitle(request.title().trim());
         task.setDescription(trimToNull(request.description()));
         task.setStartDate(request.startDate());
         task.setDueDate(request.dueDate());
-        return TaskResponse.from(taskRepository.save(task));
+        Task saved = taskRepository.save(task);
+        record(actor, saved, "TASK_UPDATED", java.util.Map.of("title", oldTitle),
+                java.util.Map.of("title", saved.getTitle()), null, null, null);
+        return TaskResponse.from(saved);
     }
 
     @Transactional
@@ -134,9 +162,13 @@ public class TaskService {
         if (status == null) {
             throw ApiException.badRequest("Task status is required");
         }
+        TaskStatus oldStatus = task.getStatus();
         task.setStatus(status);
         task.setCompletedAt(status == TaskStatus.COMPLETED ? Instant.now() : null);
-        return TaskResponse.from(taskRepository.save(task));
+        Task saved = taskRepository.save(task);
+        record(actor, saved, "TASK_STATUS_CHANGED", java.util.Map.of("status", oldStatus.name()),
+                java.util.Map.of("status", status.name()), null, null, null);
+        return TaskResponse.from(saved);
     }
 
     @Transactional
@@ -146,8 +178,12 @@ public class TaskService {
         if (priority == null) {
             throw ApiException.badRequest("Task priority is required");
         }
+        TaskPriority oldPriority = task.getPriority();
         task.setPriority(priority);
-        return TaskResponse.from(taskRepository.save(task));
+        Task saved = taskRepository.save(task);
+        record(actor, saved, "TASK_PRIORITY_CHANGED", java.util.Map.of("priority", oldPriority.name()),
+                java.util.Map.of("priority", priority.name()), null, null, null);
+        return TaskResponse.from(saved);
     }
 
     @Transactional
@@ -165,16 +201,30 @@ public class TaskService {
         if (!projectMemberRepository.existsByProject_IdAndEmployee_Id(projectId, employeeId)) {
             throw ApiException.conflict("Task assignee must be an active member of the same project");
         }
+        UUID previousAssigneeId = task.getAssigneeId();
         task.setAssigneeId(employeeId);
-        return TaskResponse.from(taskRepository.save(task));
+        Task saved = taskRepository.save(task);
+        User recipient = employee.getUser();
+        record(actor, saved, "TASK_ASSIGNED", previousAssigneeId == null ? null : java.util.Map.of("assigneeId", previousAssigneeId.toString()),
+                java.util.Map.of("assigneeId", employeeId.toString()), recipient,
+                "Task assigned", "You have been assigned to task: " + saved.getTitle());
+        return TaskResponse.from(saved);
     }
 
     @Transactional
     public void unassign(UUID id) {
         User actor = currentUserService.requireCurrentUser();
         Task task = findManagedTask(id, actor);
+        UUID previousAssigneeId = task.getAssigneeId();
+        User recipient = null;
+        if (previousAssigneeId != null) {
+            recipient = employeeRepository.findById(previousAssigneeId).map(Employee::getUser).orElse(null);
+        }
         task.setAssigneeId(null);
-        taskRepository.save(task);
+        Task saved = taskRepository.save(task);
+        record(actor, saved, "TASK_UNASSIGNED", previousAssigneeId == null ? null : java.util.Map.of("assigneeId", previousAssigneeId.toString()),
+                java.util.Map.of("assigneeId", "unassigned"), recipient,
+                "Task unassigned", "You are no longer assigned to task: " + saved.getTitle());
     }
 
     private Specification<Task> buildSearchSpecification(

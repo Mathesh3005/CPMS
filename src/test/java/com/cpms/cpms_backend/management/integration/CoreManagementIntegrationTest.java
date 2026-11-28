@@ -101,12 +101,17 @@ class CoreManagementIntegrationTest extends AbstractIntegrationTest {
 
         assertEquals(404, send("GET", "/api/v1/projects/" + projectId,
                 otherManagerToken, null).statusCode());
-        assertEquals(201, send("POST", "/api/v1/teams/" + teamId + "/members/" + employeeTwoId,
+        // Team membership is global, so only administrators may mutate it.
+        assertEquals(403, send("POST", "/api/v1/teams/" + teamId + "/members/" + employeeTwoId,
                 managerToken, null).statusCode());
+        assertEquals(201, send("POST", "/api/v1/teams/" + teamId + "/members/" + employeeTwoId,
+                adminToken, null).statusCode());
         assertEquals(409, send("POST", "/api/v1/teams/" + teamId + "/members/" + employeeTwoId,
+                adminToken, null).statusCode());
+        assertEquals(403, send("DELETE", "/api/v1/teams/" + teamId + "/members/" + employeeTwoId,
                 managerToken, null).statusCode());
         assertEquals(204, send("DELETE", "/api/v1/teams/" + teamId + "/members/" + employeeTwoId,
-                managerToken, null).statusCode());
+                adminToken, null).statusCode());
         assertEquals(1, jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM team_members WHERE team_id = ? AND employee_id = ? AND removed_at IS NOT NULL",
                 Integer.class, UUID.fromString(teamId), UUID.fromString(employeeTwoId)));

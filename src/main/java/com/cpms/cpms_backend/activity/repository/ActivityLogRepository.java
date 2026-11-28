@@ -1,24 +1,19 @@
 package com.cpms.cpms_backend.activity.repository;
 
 import com.cpms.cpms_backend.activity.entity.ActivityLog;
-import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.repository.Repository;
 
 import java.util.List;
 import java.util.UUID;
 
-public interface ActivityLogRepository
-        extends JpaRepository<ActivityLog, UUID> {
+/** Append-only repository surface: no update/delete methods are exposed to application code. */
+public interface ActivityLogRepository extends Repository<ActivityLog, UUID> {
 
-    List<ActivityLog> findByProject_IdOrderByCreatedAtDesc(
-            UUID projectId
-    );
+    <S extends ActivityLog> S save(S entity);
 
-    List<ActivityLog> findByTargetTypeAndTargetIdOrderByCreatedAtDesc(
-            String targetType,
-            UUID targetId
-    );
+    List<ActivityLog> findByProject_IdOrderByCreatedAtDesc(UUID projectId);
 
-    List<ActivityLog> findByActorUser_IdOrderByCreatedAtDesc(
-            UUID actorUserId
-    );
+    List<ActivityLog> findByTargetTypeAndTargetIdOrderByCreatedAtDesc(String targetType, UUID targetId);
+
+    List<ActivityLog> findByActorUser_IdOrderByCreatedAtDesc(UUID actorUserId);
 }
