@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 HELP.md
 target/
 .mvn/wrapper/maven-wrapper.jar
@@ -56,3 +57,15 @@ build-error.txt
 # IDE files
 .idea/
 *.iml
+=======
+.idea/
+.vscode/
+*.zip
+.env
+.env.*
+!.env.example
+**/target/
+**/node_modules/
+**/dist/
+*.log
+>>>>>>> 6ff55bc (feat: complete CPMS frontend implementation and API integration)
