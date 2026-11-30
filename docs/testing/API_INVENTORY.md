@@ -7,7 +7,7 @@
 - API base path: `/api/v1`; 42 HTTP operations across 30 paths.
 - Roles declared by `Role`: `ADMIN`, `PROJECT_MANAGER`, `EMPLOYEE`.
 - `POST /api/v1/auth/login` is the only discovered authentication operation and is public. It accepts `LoginRequest` (`email`, `password`) and returns a JWT access token. Default token lifetime is 900,000 ms (15 minutes).
-- No registration, refresh-token, or logout/revocation endpoint was found. `refresh_token` is therefore not an environment variable in the provided template.
+- No registration, refresh-token, or logout/revocation endpoint was found. The requested `refresh_token` environment variable is an empty secret placeholder only; no refresh flow is implemented and the variable is unused.
 - All other API operations require `Authorization: Bearer <access-token>`. The configured `401` and `403` responses use a generic JSON error shape; a live unauthenticated request returned `timestamp`, `status`, `error`, `message`, and `details`.
 - Access is further restricted by service-level role and resource-scope checks: admins perform system-wide management; project managers operate on projects they manage and their project resources; employees have scoped access to their own profile and projects/tasks where they are members. Global team membership changes are admin-only. Notification operations are recipient-scoped; project activity is scoped to project visibility. Exact authorization behavior varies by operation and is not expressed as a uniform controller annotation.
 - Local runtime: `/actuator/health`, `/v3/api-docs`, and Swagger UI were reachable without credentials. The production profile disables OpenAPI/Swagger by default and requires `CORS_ALLOWED_ORIGINS`; production-profile runtime behavior was not exercised.
