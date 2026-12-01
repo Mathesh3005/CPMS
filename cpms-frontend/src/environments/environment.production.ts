@@ -1,5 +1,4 @@
 export const environment = {
   production: true,
-  // Configure the deployment gateway to proxy this relative path to CPMS.
-  apiBaseUrl: '/api/v1',
+  apiBaseUrl: 'https://cpms-hnlr.onrender.com/api/v1',
 };
