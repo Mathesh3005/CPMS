@@ -44,6 +44,15 @@ public class User {
     protected User() {
     }
 
+    public static User create(String email, String passwordHash, Role role) {
+        User user = new User();
+        user.setEmail(email);
+        user.setPasswordHash(passwordHash);
+        user.setRole(role);
+        user.setActive(true);
+        return user;
+    }
+
     @PrePersist
     protected void onCreate() {
         Instant now = Instant.now();
