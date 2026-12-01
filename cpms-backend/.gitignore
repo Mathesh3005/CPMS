@@ -1,0 +1,48 @@
+@'
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Java / Maven
+**/target/
+.mvn/wrapper/maven-wrapper.jar
+
+# Node / Angular
+**/node_modules/
+**/dist/
+**/.angular/
+
+# Build output
+**/build/
+**/coverage/
+
+# Logs and temporary files
+*.log
+logs/
+build-error.txt
+
+# IDE files
+.idea/
+*.iml
+*.iws
+*.ipr
+.classpath
+.factorypath
+.project
+.settings/
+.springBeans
+.sts4-cache/
+.apt_generated/
+.vscode/
+
+# NetBeans
+/nbproject/private/
+/nbbuild/
+/nbdist/
+/.nb-gradle/
+
+# Miscellaneous
+*.zip
+.DS_Store
+'@ | Set-Content -Path .gitignore -Encoding utf8
